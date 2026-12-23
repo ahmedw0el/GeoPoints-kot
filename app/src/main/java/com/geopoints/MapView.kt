@@ -15,6 +15,29 @@ import kotlin.math.*
 class MapView(context: Context, private val onTap: (Int) -> Unit, private val onPick: (Double, Double) -> Unit) : View(context) {
     var layer = 0
         set(v) { field = v; invalidate() }
+    /** Bits: line, labels, description, elevation, grid. */
+    var show = 2
+        set(v) { field = v; invalidate() }
+    var marker = 10f
+        set(v) { field = v; invalidate() }
+    var selected = -1
+    private var labels = listOf<Pair<PointF64, String>>()
+    var windowZoom = false
+    private var start: PointF64? = null
+    fun texts(t: List<Pair<Pair<Double, Double>, String>>) {
+        labels = t.mapNotNull { (at, s) -> world(at.first, at.second)?.let { it to s } }
+        invalidate()
+    }
+    /** Grid spacing in metres, 0 = quarters of the screen. */
+    var style = 0
+        set(v) { field = v; invalidate() }
+    var accent = Color.rgb(220, 38, 38)
+        set(v) { field = v; invalidate() }
+    var spacing = 0
+        set(v) { field = v; invalidate() }
+    var me: android.location.Location? = null
+        set(v) { field = v; invalidate() }
+    private var info = listOf<Pt>()
     private var points = listOf<Pair<PointF64, String>>()
     private var lines = listOf<List<PointF64>>()
     private var geographic = true
@@ -43,7 +66,8 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
         geo = data.geo
         val sample = data.pts.firstOrNull()?.let { it.e to it.n } ?: drawing.firstOrNull()?.firstOrNull()
         geographic = sample == null || convert(sample.first, sample.second, crs, geo, true) != null
-        points = data.pts.mapNotNull { p -> world(p.e, p.n)?.let { it to p.p } }
+        info = data.pts.filter { world(it.e, it.n) != null }
+        points = info.map { world(it.e, it.n)!! to it.p }
         lines = drawing.map { l -> l.mapNotNull { world(it.first, it.second) } }
         if (refit) fit()
         invalidate()
@@ -125,12 +149,70 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
             canvas.drawText(credit, 8f, height - 8f, paint)
         }
         paint.color = Color.GRAY
+        paint.strokeWidth = 1f
+        // Pixels per metre at the screen centre.
+        val metre = if (geographic) scale * cosh(PI * (1 - 2 * cy)) / 40075016.7 else scale
+        if (show and 16 != 0) {
+            val fixed = spacing * metre
+            val gap = if (fixed >= 20) fixed else width / 4.0
+            val x0 = if (fixed >= 20) sx(ceil((cx - width / 2 / scale) * scale / gap) * gap / scale).toDouble() else gap
+            val y0 = if (fixed >= 20) sy(ceil((cy - height / 2 / scale) * scale / gap) * gap / scale).toDouble() else gap
+            val xs = generateSequence(x0) { it + gap }.takeWhile { it < width }.map { it.toFloat() }.toList()
+            val ys = generateSequence(y0) { it + gap }.takeWhile { it < height }.map { it.toFloat() }.toList()
+            when (style) {
+                0 -> {
+                    xs.forEach { canvas.drawLine(it, 0f, it, height.toFloat(), paint) }
+                    ys.forEach { canvas.drawLine(0f, it, width.toFloat(), it, paint) }
+                }
+                else -> for (x in xs) for (y in ys) {
+                    if (style == 1) canvas.drawCircle(x, y, 3f, paint)
+                    else {
+                        canvas.drawLine(x - 8, y, x + 8, y, paint)
+                        canvas.drawLine(x, y - 8, x, y + 8, paint)
+                    }
+                }
+            }
+            if (show and 32 != 0) {
+                val f = "%.${if (geographic) 5 else 0}f"
+                for (x in xs) {
+                    val w = cx + (x - width / 2) / scale
+                    canvas.drawText(String.format(f, if (geographic) w * 360 - 180 else w), x + 4, paint.textSize, paint)
+                }
+                for (y in ys) {
+                    val w = cy + (y - height / 2) / scale
+                    canvas.drawText(String.format(f, if (geographic) Math.toDegrees(atan(sinh(PI * (1 - 2 * w)))) else -w), 4f, y - 4, paint)
+                }
+            }
+        }
+        if (show and 64 != 0) {
+            val whole = 10.0.pow(floor(log10(width / 4 / metre)))
+            val end = 20f + (whole * metre).toFloat()
+            canvas.drawLine(20f, height - 60f, end, height - 60f, paint)
+            canvas.drawText(if (whole >= 1000) "${(whole / 1000).toInt()} km" else "${whole.toInt()} m", 20f, height - 70f, paint)
+        }
+        if (show and 128 != 0) canvas.drawText("▲ N", width - 90f, 60f, paint)
         paint.strokeWidth = 3f
         for (l in lines) for (i in 1 until l.size) canvas.drawLine(sx(l[i - 1].x), sy(l[i - 1].y), sx(l[i].x), sy(l[i].y), paint)
-        paint.color = Color.rgb(220, 38, 38)
-        for ((p, name) in points) {
-            canvas.drawCircle(sx(p.x), sy(p.y), 10f, paint)
-            canvas.drawText(name, sx(p.x) + 14, sy(p.y) - 8, paint)
+        for ((p, s) in labels) canvas.drawText(s, sx(p.x), sy(p.y), paint)
+        paint.color = accent
+        if (show and 1 != 0) for (i in 1 until points.size) {
+            val a = points[i - 1].first
+            val b = points[i].first
+            canvas.drawLine(sx(a.x), sy(a.y), sx(b.x), sy(b.y), paint)
+        }
+        points.forEachIndexed { i, (p, name) ->
+            canvas.drawCircle(sx(p.x), sy(p.y), marker, paint)
+            val label = listOfNotNull(name.takeIf { show and 2 != 0 }, info[i].d.takeIf { show and 4 != 0 }, "${info[i].z}".takeIf { show and 8 != 0 })
+            canvas.drawText(label.joinToString("  "), sx(p.x) + 14, sy(p.y) - 8, paint)
+        }
+        val l = me
+        if (l != null && geographic) {
+            val p = mercator(l.longitude, l.latitude)
+            paint.color = Color.argb(50, 37, 99, 235)
+            canvas.drawCircle(sx(p.x), sy(p.y), (l.accuracy * metre).toFloat(), paint)
+            paint.color = Color.rgb(37, 99, 235)
+            points.getOrNull(selected)?.let { canvas.drawLine(sx(p.x), sy(p.y), sx(it.first.x), sy(it.first.y), paint) }
+            canvas.drawCircle(sx(p.x), sy(p.y), 12f, paint)
         }
     }
 
@@ -157,7 +239,11 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
         }
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val near = points.indices.minByOrNull { hypot(sx(points[it].first.x) - e.x, sy(points[it].first.y) - e.y) } ?: return true
-            if (hypot(sx(points[near].first.x) - e.x, sy(points[near].first.y) - e.y) < 60) onTap(near)
+            if (hypot(sx(points[near].first.x) - e.x, sy(points[near].first.y) - e.y) < 60) {
+                selected = near
+                invalidate()
+                onTap(near)
+            }
             return true
         }
         override fun onLongPress(e: MotionEvent) {
@@ -172,6 +258,23 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (windowZoom) {
+            val p = PointF64(cx + (e.x - width / 2) / scale, cy + (e.y - height / 2) / scale)
+            if (e.action == MotionEvent.ACTION_DOWN) start = p
+            val a = start
+            if (e.action == MotionEvent.ACTION_UP && a != null) {
+                val w = abs(p.x - a.x) * scale
+                val h = abs(p.y - a.y) * scale
+                if (w > 20 && h > 20) {
+                    cx = (a.x + p.x) / 2
+                    cy = (a.y + p.y) / 2
+                    scale *= min(width / w, height / h)
+                    invalidate()
+                }
+                windowZoom = false
+            }
+            return true
+        }
         zoom.onTouchEvent(e)
         if (!zoom.isInProgress) gestures.onTouchEvent(e)
         return true

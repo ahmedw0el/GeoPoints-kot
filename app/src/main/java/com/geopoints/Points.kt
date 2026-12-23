@@ -31,6 +31,9 @@ private fun tag(s: String, t: String) = Regex("<$t>(.*?)</$t>", RegexOption.DOT_
     ?.replace("<![CDATA[", "")?.replace("]]>", "")?.replace("&lt;", "<")?.replace("&gt;", ">")
     ?.replace("&quot;", "\"")?.replace("&amp;", "&")?.trim()
 
+/** 0 auto, 1 P E N Z D, 2 P N E Z D. Only for files without a header. */
+var columnOrder = 0
+
 fun load(name: String, bytes: ByteArray): Data {
     val s = decode(bytes)
     val data = when (name.substringAfterLast('.').lowercase()) {
@@ -99,7 +102,7 @@ private fun textIn(s: String): Data {
         geo = h.getOrNull(ie) in listOf("lon", "lng", "long", "longitude")
     } else {
         val v = rows.mapNotNull { val c = split(it, 4); val a = num(c.getOrNull(1)); val b = num(c.getOrNull(2)); if (a != null && b != null) abs(a) to abs(b) else null }
-        val northFirst = v.isNotEmpty() && (v.all { it.first >= 1e6 && it.second < 1e6 } || v.all { it.first <= 90 && it.second > 90 && it.second <= 180 })
+        val northFirst = if (columnOrder > 0) columnOrder == 2 else v.isNotEmpty() && (v.all { it.first >= 1e6 && it.second < 1e6 } || v.all { it.first <= 90 && it.second > 90 && it.second <= 180 })
         if (northFirst) { ie = 2; inn = 1 }
     }
     val out = mutableListOf<Pt>()
@@ -129,6 +132,7 @@ private fun projString(c: String): String {
         4326 -> "+proj=longlat +datum=WGS84 +no_defs"
         in 32601..32660 -> "+proj=utm +zone=${code - 32600} +datum=WGS84 +units=m +no_defs"
         in 32701..32760 -> "+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs"
+        3857 -> "+proj=merc +a=6378137 +b=6378137 +lon_0=0 +k=1 +units=m +no_defs"
         22991 -> egypt(35, 300000, 1100000)
         22992 -> egypt(31, 615000, 810000)
         22993 -> egypt(27, 700000, 200000)
