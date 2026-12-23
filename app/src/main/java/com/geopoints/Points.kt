@@ -143,7 +143,7 @@ private fun projString(c: String): String {
 
 /** (x, y) between the file's CRS and WGS84 (lon, lat). Null when not possible. */
 fun convert(x: Double, y: Double, crs: String, geo: Boolean, toWgs: Boolean): Pair<Double, Double>? {
-    if (geo || crs == CRS[0]) return (x to y).takeIf { abs(x) <= 180 && abs(y) <= 90 }
+    if (geo || crs == CRS[0] || toWgs && abs(x) <= 180 && abs(y) <= 90) return (x to y).takeIf { abs(x) <= 180 && abs(y) <= 90 }
     return runCatching {
         val f = CRSFactory()
         val a = f.createFromParameters("src", projString(crs))
@@ -161,7 +161,12 @@ private fun f8(v: Double) = String.format(Locale.US, "%.8f", v)
 fun toText(d: Data) = (if (d.geo) "P,Lon,Lat,Z,D\n" else "P,E,N,Z,D\n") +
     d.pts.joinToString("") { "${cl(it.p)},${it.e},${it.n},${it.z},${cl(it.d)}\n" }
 
-fun export(ext: String, d: Data, crs: String): String {
+fun export(ext: String, data: Data, crs: String): String {
+    // Degree files are written in the source coordinate system's East and North.
+    val d = if (data.geo && crs != CRS[0]) Data(data.pts.map { p ->
+        val xy = requireNotNull(convert(p.e, p.n, crs, false, false)) { "Choose the correct CRS" }
+        p.copy(e = Math.round(xy.first * 1000) / 1000.0, n = Math.round(xy.second * 1000) / 1000.0)
+    }.toMutableList(), false) else data
     if (ext == "txt") return d.pts.joinToString("") { "${cl(it.p)},${it.e},${it.n},${it.z},${cl(it.d)}\n" }
     if (ext == "dxf") return dxf(d.pts)
     val l = d.pts.map { it to requireNotNull(convert(it.e, it.n, crs, d.geo, true)) { "Choose the correct CRS" } }

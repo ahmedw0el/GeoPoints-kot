@@ -10,12 +10,12 @@ import android.view.View
 import android.widget.*
 import java.io.File
 
-const val VERSION = "0.21.0"
+const val VERSION = "0.24.0"
 class Draft(var name: String, var text: String, var source: File?)
-val CRS_NAMES = listOf(CRS[0] to "Auto (WGS84 degrees)", "EPSG:32635" to "WGS84 / UTM 35N", "EPSG:32636" to "WGS84 / UTM 36N",
+val CRS_NAMES = listOf(CRS[0] to "WGS84 degrees", "EPSG:32635" to "WGS84 / UTM 35N", "EPSG:32636" to "WGS84 / UTM 36N",
     "EPSG:32637" to "WGS84 / UTM 37N", "EPSG:22992" to "Egypt 1907 / Red Belt", "EPSG:22991" to "Egypt 1907 / Blue Belt",
     "EPSG:22993" to "Egypt 1907 / Purple Belt", "EPSG:22994" to "Egypt 1907 / Extended Purple Belt")
-val SEEDS = longArrayOf(0, 0xFF006EF5, 0xFF006CAA, 0xFF387D44, 0xFF7852BE, 0xFFB83A68, 0xFF72BCD4)
+val SEEDS = longArrayOf(0, 0xFF006EF5, 0xFF006CAA, 0xFF387D44, 0xFF7852BE, 0xFFB83A68)
 
 private fun MainActivity.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 private fun LinearLayout.put(v: View, gap: Int = 0, w: Int = -1, h: Int = -2) =
@@ -37,6 +37,7 @@ private fun MainActivity.item(icon: String, name: String, sub: String, tail: Vie
         if (sub.isNotEmpty()) put(ui.label(sub, 12.5f, ui.muted))
     }, LinearLayout.LayoutParams(0, -2, 1f))
     addView(tail ?: ui.icon("chevron", ui.muted), if (tail == null) LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)) else LinearLayout.LayoutParams(-2, -2))
+    bounce()
     setOnClickListener { anchor = it; action() }
 }
 
@@ -46,6 +47,7 @@ private fun MainActivity.segmented(items: List<String>, selected: Int, pick: (In
         addView(ui.label(name, 14f, if (on) ui.on else ui.text, ui.bold).apply {
             gravity = Gravity.CENTER
             background = ui.round(if (on) ui.accent else ui.bg, if (on) 24 else 10)
+            bounce()
             setOnClickListener { pick(i) }
         }, LinearLayout.LayoutParams(0, ui.dp(46), 1f).apply { marginEnd = ui.dp(3) })
     }
@@ -59,6 +61,7 @@ private fun MainActivity.group(vararg views: View) = column().apply {
 }
 
 fun MainActivity.togglePoints() {
+    picked = null
     map.visibility = if (map.visibility == View.VISIBLE) View.GONE else View.VISIBLE
     render()
 }
@@ -69,16 +72,14 @@ private fun MainActivity.connect(box: LinearLayout) {
     for (i in 0 until box.childCount) if (card(i)) box.getChildAt(i).background = ui.corners(ui.card, !card(i - 1), !card(i + 1), 24, 4)
 }
 
-private fun MainActivity.moreMenu() = choose(listOf("Points review", "Display options", "Zoom window", "DXF layers", "Add DXF", "Export", "New point list"),
-    listOf("list", "eye", "select-window", "page", "folder", "share", "add")) {
+internal fun MainActivity.moreMenu() = choose(listOf("Points review", "Display options", "DXF layers", "Add DXF", "Export"),
+    listOf("list", "eye", "page", "folder", "share")) {
     when (it) {
         0 -> if (data.pts.isEmpty()) toast("No points") else review(file?.name ?: "points.txt", toText(data).toByteArray(), file)
         1 -> displayOptions()
-        2 -> { map.windowZoom = true; toast("Drag a box on the map") }
-        3 -> dxfLayers()
-        4 -> openDxf()
-        5 -> exportMenu()
-        else -> newFile()
+        2 -> dxfLayers()
+        3 -> openDxf()
+        else -> exportMenu()
     }
 }
 
@@ -97,6 +98,7 @@ private fun MainActivity.reviewPage(box: LinearLayout) {
     fun pill(name: String, filled: Boolean, action: () -> Unit) = ui.label(name, 15f, if (filled) ui.on else ui.text, ui.bold).apply {
         gravity = Gravity.CENTER
         background = ui.round(if (filled) ui.accent else ui.card, 24)
+        bounce()
         setOnClickListener { action() }
     }
     box.put(LinearLayout(this).apply {
@@ -106,7 +108,6 @@ private fun MainActivity.reviewPage(box: LinearLayout) {
         add(pill("Save", false) { saveDraft() })
     })
     box.put(item("edit", "File name", x.name) { ask("File name", "File name", x.name) { if (it.isNotBlank()) { x.name = it; render() } } }, ui.dp(10))
-    box.put(group(ui.label("Source coordinate system", 16f, ui.text, ui.bold), crsField()), ui.dp(8))
     if (!x.name.lowercase().let { it.endsWith(".kml") || it.endsWith(".gpx") }) {
         box.put(group(ui.label("Columns", 16f, ui.text, ui.bold), segmented(listOf("Auto", "P E N Z D", "P N E Z D"), columnOrder) {
             columnOrder = it
@@ -131,6 +132,7 @@ private fun MainActivity.fab(icon: String, size: Int, fill: Int, ink: Int, actio
         background = ui.round(fill, if (size > 56) 20 else size / 2)
         val pad = ui.dp(size * 3 / 10)
         setPadding(pad, pad, pad, pad)
+        bounce()
         setOnClickListener { anchor = it; action() }
     }
     fabs.addView(button, LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)).apply { topMargin = ui.dp(10) })
@@ -161,26 +163,25 @@ private fun MainActivity.settingsPage(box: LinearLayout) {
         at(View(context).apply { background = ui.round(ui.accent, 7) }, 44, 14, 28, 8, Gravity.BOTTOM or Gravity.END)
         minimumHeight = ui.dp(130)
     }
-    add(group(preview, ui.label("Mode", 14f), segmented(listOf("System", "Light", "Dark"), prefs.getInt("theme", 0).coerceAtMost(2)) { save("theme", it); recreate() }))
+    add(group(preview, ui.label("Mode", 14f), segmented(listOf("System", "Light", "Dark"), prefs.getInt("theme", 1).coerceAtMost(2)) { save("theme", it); rebuild() }))
 
-    val names = listOf("Classic", "Dynamic", "Ocean", "Forest", "Violet", "Rose", "Custom")
-    val choice = prefs.getInt("color", 0)
-    val dots = GridLayout(this).apply {
-        columnCount = 5
+    val names = listOf("Classic", "Dynamic", "Ocean", "Forest", "Violet", "Rose")
+    val choice = prefs.getInt("color", 0).takeIf { it in names.indices } ?: 0
+    val dots = LinearLayout(this).apply {
         names.indices.forEach { i ->
             val color = if (i == 0) 0xFFEA580C.toInt() else SEEDS[i].toInt()
-            addView(ui.label(if (i == choice) "●" else "", 14f, -1).apply {
-                gravity = Gravity.CENTER
-                background = ui.round(color, if (i == choice) 12 else 22)
-                setOnClickListener { save("color", i); recreate() }
-            }, GridLayout.LayoutParams().apply { width = ui.dp(44); height = ui.dp(44); setMargins(0, 0, ui.dp(12), ui.dp(8)) })
+            addView(FrameLayout(context).apply {
+                addView(ui.label(if (i == choice) "●" else "", 14f, -1).apply {
+                    gravity = Gravity.CENTER
+                    background = ui.round(color, if (i == choice) 11 else 20)
+                    bounce()
+                    setOnClickListener { save("color", i); rebuild() }
+                }, FrameLayout.LayoutParams(ui.dp(38), ui.dp(38), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(0, ui.dp(42), 1f))
         }
     }
     add(group(ui.label("App theme: ${names[choice]}", 14f), dots))
-    add(group(ui.label("Plan background", 14f), segmented(listOf("CAD", "Black", "White"), prefs.getInt("back", 0)) { save("back", it); refresh() }))
-    val toggle = toggle(prefs.getBoolean("amoled", false)) { prefs.edit().putBoolean("amoled", it).apply(); recreate() }
-    add(item("settings", "AMOLED mode", "Pure black in dark mode", toggle) { toggle.toggle() })
-
+    add(group(ui.label("Plan background", 14f), segmented(listOf("AutoCAD", "Black", "White"), prefs.getInt("back", 0)) { save("back", it); refresh() }))
     head("Other")
     add(item("phone", "System", "Android app info and permissions") {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -190,7 +191,7 @@ private fun MainActivity.settingsPage(box: LinearLayout) {
             val recent = prefs.getString("recent", "")
             prefs.edit().clear().putString("recent", recent).apply()
             columnOrder = 0
-            recreate()
+            rebuild()
         }
     })
 
@@ -202,9 +203,10 @@ private fun MainActivity.settingsPage(box: LinearLayout) {
 }
 
 fun MainActivity.render() {
-    header.text = when (page) { 0 -> "Recent"; 1 -> "File"; 2 -> "Settings"; 3 -> "☰  ${file?.name ?: "Plan view"}"; 6 -> "←  Points review"; 4 -> "←  What's New"; else -> "←  About" }
+    header.text = when (page) { 0 -> "Recent"; 1 -> "Files"; 2 -> "Settings"; 3 -> "☰  ${file?.name ?: "Plan view"}"; 6 -> "←  Points review"; 4 -> "←  What's New"; else -> "←  About" }
     header.textSize = if (page == 3) 16f else 24f
     if (page == 6) header.setOnClickListener { go(reviewFrom) } else if (page >= 4) header.setOnClickListener { go(2) } else header.setOnClickListener { if (page == 3) togglePoints() }
+    moreButton.visibility = if (page == 3) View.VISIBLE else View.GONE
     plan.visibility = if (page == 3) View.VISIBLE else View.GONE
     pages.visibility = if (page == 3) View.GONE else View.VISIBLE
     val box = column().apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(24)) }
@@ -215,13 +217,27 @@ fun MainActivity.render() {
     when (page) {
         0 -> {
             val recent = prefs.getString("recent", "")!!.split('\n').map(::File).filter { hasPoints(it) }
+            val sorts = listOf("Recently opened", "Name", "Size", "Date added")
+            val sort = prefs.getInt("sort", 0)
+            if (recent.isNotEmpty()) box.put(ui.label("⇅  ${sorts[sort]}", 14f, ui.accent, ui.bold).apply {
+                background = ui.round(ui.card, 20).apply { setStroke(ui.dp(1), ui.line) }
+                setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9))
+                bounce()
+                setOnClickListener { anchor = it; choose(sorts, selected = sort) { s -> prefs.edit().putInt("sort", s).apply(); pages.tag = null; render() } }
+            }, 0, -2)
+            val ordered = when (sort) {
+                1 -> recent.sortedBy { it.name.lowercase() }
+                2 -> recent.sortedByDescending { it.length() }
+                3 -> recent.sortedByDescending { added(it) }
+                else -> recent
+            }
             if (recent.isEmpty()) {
                 box.gravity = Gravity.CENTER
                 box.put(ui.icon("page", ui.muted), 0, -1, ui.dp(56))
                 box.put(ui.label("No recent files", 17f, ui.muted, ui.bold).apply { gravity = Gravity.CENTER }, ui.dp(12))
                 box.put(ui.label("Tap + to create a file", 14f, ui.muted).apply { gravity = Gravity.CENTER }, ui.dp(6))
             }
-            for (f in recent) item("page", f.name, "", ui.label("⋮", 20f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(4), ui.dp(8), ui.dp(4)); setOnClickListener { anchor = it; fileActions(f) } }) { open(f) }
+            for (f in ordered) item("page", f.name, "", ui.label("⋮", 20f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(4), ui.dp(8), ui.dp(4)); setOnClickListener { anchor = it; fileActions(f) } }) { open(f) }
                 .also { outline(it); box.put(it, ui.dp(8)) }
             fab("map", 48, ui.card, ui.accent) { map.visibility = View.VISIBLE; go(3) }
             fab("add", 68, ui.accent, ui.on) { newFile() }
@@ -230,9 +246,10 @@ fun MainActivity.render() {
             val root = Environment.getExternalStorageDirectory()
             val at = folder ?: root
             box.put(ui.label("Phone storage/" + at.path.removePrefix(root.path).removePrefix("/"), 13f, ui.muted))
-            if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) entry("page", "Allow file access") {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
-            }
+            if (!hasFiles()) {
+                box.put(ui.label("Allow file access to browse your point files.", 14f, ui.muted), ui.dp(12))
+                entry("folder", "Allow file access") { askFiles() }
+            } else {
             if (at != root) entry("back", "..") { folder = at.parentFile; render() }
             at.listFiles { f -> !f.isHidden && (f.isDirectory || f.extension.lowercase() in listOf("txt", "csv", "kml", "gpx")) }.orEmpty()
                 .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() }).forEach { f ->
@@ -240,18 +257,17 @@ fun MainActivity.render() {
                         if (f.isDirectory) { folder = f; render() } else open(f)
                     }.setOnLongClickListener { if (f.isFile) fileActions(f); true }
                 }
-            entry("select-window", "Other locations") { open() }
+            }
         }
         2 -> settingsPage(box)
         3 -> {
             if (map.visibility == View.VISIBLE) {
-                fab("more", 48, ui.card, ui.text) { moreMenu() }
                 fab("map", 48, ui.card, ui.text) {
-                    choose(listOf("Plan only", "Streets", "Satellite", "Topographic"), selected = map.layer) { map.layer = it }
+                    choose(listOf("Plan only", "Streets", "Satellite", "Topographic"), selected = map.layer) { setLayer(it) }
                 }
                 fab("expand", 48, ui.card, ui.text) { map.fit() }
                 fab("map-pin", 48, ui.card, 0xFF2563EB.toInt()) {
-                    map.me?.let { map.center(it.longitude, it.latitude) } ?: toast("Waiting for your position…")
+                    locateMe()
                 }
             }
             fab("add", 64, ui.accent, ui.on) { addMenu() }
@@ -279,8 +295,14 @@ fun MainActivity.render() {
     pages.removeAllViews()
     pages.addView(box)
     if (same) pages.post { pages.scrollY = scroll } else pages.scrollY = 0
+    if (!same) {
+        for (i in 0 until minOf(box.childCount, 10)) box.getChildAt(i).enter(ui.dp(28), 0.97f, i * 35L)
+        for (i in 0 until fabs.childCount) fabs.getChildAt(i).enter(ui.dp(16), 0.5f, i * 40L)
+    }
+    updateCard()
+    syncLocation()
     navBar.removeAllViews()
-    listOf("home" to "Home", "page" to "File", "settings" to "Settings").forEachIndexed { i, (icon, name) ->
+    listOf("home" to "Home", "page" to "Files", "settings" to "Settings").forEachIndexed { i, (icon, name) ->
         val on = i == when (page) { 3, 6 -> 1; 4, 5 -> 2; else -> page }
         navBar.addView(column().apply {
             gravity = Gravity.CENTER
@@ -289,6 +311,8 @@ fun MainActivity.render() {
             pill.setPadding(0, ui.dp(5), 0, ui.dp(5))
             if (on) pill.background = ui.round(ui.accent and 0x00FFFFFF or 0x4D000000, 16)
             put(pill, 0, ui.dp(64), ui.dp(32))
+            if (on && !same) pill.apply { scaleX = 0.4f; animate().scaleX(1f).setInterpolator(SPRING).setDuration(500).start() }
+            bounce()
             put(ui.label(name, 12.5f, if (on) ui.text else ui.muted, if (on) ui.bold else ui.regular).apply { gravity = Gravity.CENTER }, ui.dp(2))
             setOnClickListener { folder = null; go(i) }
         }, LinearLayout.LayoutParams(0, -2, 1f))

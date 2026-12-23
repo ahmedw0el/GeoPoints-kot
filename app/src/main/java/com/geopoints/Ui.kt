@@ -15,6 +15,28 @@ import android.widget.*
 
 /* Material 3 Expressive menus, dialogs, fields and switches, drawn with plain views. */
 
+/** A lightly damped spring, the Expressive motion feel. */
+val SPRING = android.animation.TimeInterpolator { t -> (1 - kotlin.math.exp(-6.0 * t) * kotlin.math.cos(8.0 * t)).toFloat() }
+
+/** Squeezes while pressed and springs back. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun View.bounce() = setOnTouchListener { v, e ->
+    when (e.actionMasked) {
+        android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setStartDelay(0).setInterpolator(null).setDuration(90).start()
+        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+            v.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setInterpolator(SPRING).setDuration(450).start()
+    }
+    false
+}
+
+fun View.enter(dy: Int = 0, scale: Float = 1f, delay: Long = 0) {
+    alpha = 0f
+    translationY = dy.toFloat()
+    scaleX = scale
+    scaleY = scale
+    animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(delay).setInterpolator(SPRING).setDuration(500).start()
+}
+
 fun Look.corners(color: Int, first: Boolean, last: Boolean, outer: Int = 20, inner: Int = 4) = GradientDrawable().apply {
     setColor(color)
     val t = dp(if (first) outer else inner).toFloat()
@@ -37,6 +59,7 @@ fun MainActivity.choose(items: List<String>, icons: List<String> = listOf(), sel
             val icon = if (on) "check" else icons.getOrNull(i)
             if (icon != null) addView(ui.icon(icon, if (on) ui.on else ui.accent), LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)).apply { marginEnd = ui.dp(12) })
             addView(ui.label(name, 15f, ink, ui.bold))
+            bounce()
             setOnClickListener { popup.dismiss(); pick(i) }
         }
         box.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) 0 else ui.dp(2) })
@@ -51,6 +74,7 @@ fun MainActivity.choose(items: List<String>, icons: List<String> = listOf(), sel
     val at = anchor
     if (at != null && at.isAttachedToWindow) popup.showAsDropDown(at, 0, ui.dp(4), Gravity.END)
     else popup.showAtLocation(window.decorView, Gravity.CENTER, 0, 0)
+    box.enter(-ui.dp(8), 0.9f)
 }
 
 private fun MainActivity.button(text: String, filled: Boolean, action: () -> Unit) = ui.label(text, 14f, if (filled) ui.on else ui.accent, ui.bold).apply {
@@ -59,6 +83,7 @@ private fun MainActivity.button(text: String, filled: Boolean, action: () -> Uni
     minHeight = ui.dp(40)
     setPadding(ui.dp(18), 0, ui.dp(18), 0)
     if (filled) background = ui.round(ui.accent, 20)
+    bounce()
     setOnClickListener { action() }
 }
 
@@ -87,6 +112,7 @@ fun MainActivity.dialog(title: String?, body: View? = null, ok: String = "OK", c
     d.window?.setBackgroundDrawable(ColorDrawable(0))
     d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     d.show()
+    box.enter(ui.dp(24), 0.9f)
     d.window?.setLayout(resources.displayMetrics.widthPixels - ui.dp(48), -2)
     return d
 }
