@@ -7,11 +7,11 @@ android {
     namespace = "com.geopoints"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.geopoints"
+        applicationId = "com.geopoints.kln"
         minSdk = 29
         targetSdk = 34
-        versionCode = 20
-        versionName = "0.19.0"
+        versionCode = 21
+        versionName = "0.20.0"
     }
     buildTypes {
         // A release build runs faster than a debug one; signed with the debug key for sideloading.

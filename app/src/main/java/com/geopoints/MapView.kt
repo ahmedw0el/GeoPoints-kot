@@ -115,7 +115,7 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
                 val file = File(context.cacheDir, key)
                 if (!file.exists()) {
                     val c = URL(url).openConnection() as HttpURLConnection
-                    c.setRequestProperty("User-Agent", "GeoPoints/0.19 (com.geopoints)")
+                    c.setRequestProperty("User-Agent", "GeoPoints-Kln/0.20 (com.geopoints.kln)")
                     c.connectTimeout = 10000
                     c.readTimeout = 10000
                     val bytes = c.inputStream.use { it.readBytes() }

@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.*
 import java.io.File
 
+const val VERSION = "0.20.0"
 val SEEDS = longArrayOf(0, 0xFF006EF5, 0xFF006CAA, 0xFF387D44, 0xFF7852BE, 0xFFB83A68, 0xFF72BCD4)
 
 private fun MainActivity.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -169,9 +170,9 @@ private fun MainActivity.settingsPage(box: LinearLayout) {
     })
 
     head("App information")
-    add(item("sparkle", "What's New", "See the latest features and fixes in v0.19.0") { go(4) })
+    add(item("sparkle", "What's New", "See the latest features and fixes in v$VERSION") { go(4) })
     add(item("help", "About", "Developed by Eng. Ahmed Wael") { go(5) })
-    add(item("info", "Version", "v0.19.0", View(this)))
+    add(item("info", "Version", "v$VERSION", View(this)))
 }
 
 fun MainActivity.render() {
@@ -234,8 +235,8 @@ fun MainActivity.render() {
             box.gravity = Gravity.CENTER_HORIZONTAL
             box.put(ImageView(this).apply { setImageResource(R.drawable.ic_logo) }, ui.dp(8), ui.dp(72), ui.dp(72))
             fun line(s: String, size: Float, color: Int) = box.put(ui.label(s, size, color).apply { gravity = Gravity.CENTER }, ui.dp(8))
-            line("GeoPoints", 24f, ui.text)
-            line("Version 0.19.0", 14f, ui.muted)
+            line("GeoPoints-Kln", 24f, ui.text)
+            line("Version $VERSION", 14f, ui.muted)
             line("Developed by Eng. Ahmed Wael", 15f, ui.accent)
             line("Plot survey points on a plan from a simple text, CSV or KML file.", 14f, ui.muted)
             line("Pick your coordinate system once in Settings. Points are normalized to WGS84 (EPSG:4326).", 13f, ui.muted)

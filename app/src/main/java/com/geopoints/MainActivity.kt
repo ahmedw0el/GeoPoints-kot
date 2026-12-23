@@ -44,7 +44,7 @@ class MainActivity : Activity(), LocationListener {
     internal val dir: File
         get() {
             val shared = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
-            val base = if (shared) File(Environment.getExternalStorageDirectory(), "Documents/GeoPoints") else filesDir
+            val base = if (shared) File(Environment.getExternalStorageDirectory(), "Documents/GeoPoints-Kln") else filesDir
             return base.apply { if (!mkdirs() && !canWrite()) return filesDir }
         }
 
@@ -228,9 +228,9 @@ class MainActivity : Activity(), LocationListener {
 
     internal fun pickCrs() {
         choose(CRS + "Custom (EPSG or PROJ)") { i ->
-            if (i < CRS.size) setCrs(CRS[i])
+            if (i < CRS.size) applyCrs(CRS[i])
             else ask("EPSG:32638 or +proj=…") {
-                if (convert(31.0, 30.0, it, false, false) == null) toast("Unsupported CRS") else setCrs(it)
+                if (convert(31.0, 30.0, it, false, false) == null) toast("Unsupported CRS") else applyCrs(it)
             }
         }
     }
@@ -241,7 +241,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     internal fun open(f: File) = attempt {
-        show(load(f.name, f.readBytes()), if (f.extension.lowercase() == "txt") f else unique(f.nameWithoutExtension, "txt"))
+        show(load(f.name, f.readBytes()), if (f.extension.lowercase() == "txt" && f.parentFile == dir) f else unique(f.nameWithoutExtension, "txt"))
         go(3)
     }
 
@@ -271,7 +271,7 @@ class MainActivity : Activity(), LocationListener {
         out.putInt("page", page)
     }
 
-    internal fun setCrs(c: String) {
+    internal fun applyCrs(c: String) {
         crs = c
         getPreferences(MODE_PRIVATE).edit().putString("crs", c).apply()
         refresh()
@@ -425,7 +425,7 @@ class MainActivity : Activity(), LocationListener {
                     }.setPositiveButton("OK", null).setNeutralButton("Remove DXF") { _, _ -> drawing = mapOf(); dxfText = listOf(); refresh() }.show()
                 }
             }
-            3 -> info("GeoPoints 0.19.0", "Developed by Eng. Ahmed Wael")
+            3 -> info("GeoPoints-Kln $VERSION", "Developed by Eng. Ahmed Wael")
             4 -> choose(listOf("System", "Light", "Dark", "AMOLED")) { t -> prefs.putInt("theme", t).apply(); recreate() }
             5 -> choose(listOf("Metric", "Imperial")) { u -> prefs.putInt("units", u).apply() }
             6 -> choose(listOf("Small", "Medium", "Large")) { m ->
