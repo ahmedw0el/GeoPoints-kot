@@ -3,7 +3,6 @@ package com.geopoints
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.Intent
 import android.location.Location
@@ -41,6 +40,11 @@ class MainActivity : Activity(), LocationListener {
     internal var shown: File? = null
     internal lateinit var list: ArrayAdapter<String>
 
+    internal var anchor: android.view.View? = null
+    /** File being reviewed: name, text and where it came from. */
+    internal var draft: Draft? = null
+    internal var reviewFrom = 0
+
     internal val dir: File
         get() {
             val shared = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
@@ -54,7 +58,8 @@ class MainActivity : Activity(), LocationListener {
         setTheme(if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(state)
         if (prefs.getInt("theme", 0) == 3) window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
-        (lastNonConfigurationInstance as? Pair<*, *>)?.let {
+        (lastNonConfigurationInstance as? Triple<*, *, *>)?.let {
+            draft = it.third as Draft?
             @Suppress("UNCHECKED_CAST")
             drawing = it.first as Map<String, List<List<Pair<Double, Double>>>>
             @Suppress("UNCHECKED_CAST")
@@ -65,7 +70,7 @@ class MainActivity : Activity(), LocationListener {
         val seeds = SEEDS
         val choice = prefs.getInt("color", 0)
         val seed = if (choice == 1 && Build.VERSION.SDK_INT >= 31) getColor(android.R.color.system_accent1_500) else seeds[choice].toInt()
-        ui = Look(this, dark, seed, mode == 3 || prefs.getBoolean("amoled", false))
+        ui = Look(this, dark, seed, mode == 3 || prefs.getBoolean("amoled", false), choice != 0)
         window.statusBarColor = ui.panel
         window.navigationBarColor = ui.panel
         if (!dark) window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -101,18 +106,20 @@ class MainActivity : Activity(), LocationListener {
             fitsSystemWindows = true
             setBackgroundColor(ui.bg)
             addView(header)
+            addView(android.view.View(context).apply { setBackgroundColor(ui.line) }, LinearLayout.LayoutParams(-1, 2))
             addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(android.view.View(context).apply { setBackgroundColor(ui.line) }, LinearLayout.LayoutParams(-1, 2))
             addView(navBar)
         })
         page = state?.getInt("page") ?: 0
         val last = getPreferences(MODE_PRIVATE).getString("last", null)?.let(::File)
-        if (last?.exists() == true) attempt { show(load(last.name, last.readBytes()), last) }
+        if (last != null && hasPoints(last)) attempt { show(load(last.name, last.readBytes()), last) }
         refresh()
         if (state == null) handle(intent)
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onRetainNonConfigurationInstance(): Any = drawing to dxfText
+    override fun onRetainNonConfigurationInstance(): Any = Triple(drawing, dxfText, draft)
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
@@ -144,20 +151,34 @@ class MainActivity : Activity(), LocationListener {
         review(name, bytes)
     }
 
-    /** Preview with column order before the file is imported. */
-    internal fun review(name: String, bytes: ByteArray): Unit = attempt {
-        val d = load(name, bytes)
-        val sample = d.pts.take(5).joinToString("\n") { "${it.p}: E ${it.e}, N ${it.n}, Z ${it.z} ${it.d}" }
-        AlertDialog.Builder(this).setTitle("$name · ${d.pts.size} points").setMessage(sample)
-            .setPositiveButton("Open") { _, _ -> importData(name, d) }
-            .setNeutralButton("Columns") { _, _ ->
-                choose(listOf("Auto", "P E N Z D", "P N E Z D")) {
-                    columnOrder = it
-                    prefs.edit().putInt("order", it).apply()
-                    review(name, bytes)
-                }
-            }
-            .setNegativeButton("Cancel", null).show()
+    internal fun review(name: String, bytes: ByteArray, source: File? = null) {
+        draft = Draft(name.substringAfterLast('/'), decode(bytes), source)
+        if (page != 6) reviewFrom = page
+        go(6)
+    }
+
+    internal fun openDraft() = attempt {
+        val x = draft ?: return@attempt
+        val d = load(x.name, x.text.toByteArray())
+        val own = x.source?.takeIf { it.extension.lowercase() == "txt" && it.parentFile == dir }
+        if (own != null) { show(d, own); if (x.text != own.readText()) save(); go(3) } else importData(x.name, d)
+        if (d.skipped > 0) toast("Skipped ${d.skipped} lines")
+    }
+
+    internal fun saveDraft() = attempt {
+        val x = draft ?: return@attempt
+        var name = x.name.trim().replace(Regex("[\\\\/:*?\"<>|]"), "-").ifBlank { "field" }
+        if (!name.lowercase().endsWith(".txt") && x.source?.name != name) {
+            if (name.substringAfterLast('.', "").lowercase() !in listOf("csv", "kml", "gpx")) name += ".txt"
+        }
+        val out = x.source?.takeIf { it.parentFile == dir && it.name == name } ?: File(dir, name)
+        require(out == x.source || !out.exists()) { "A file with that name exists. Choose another name." }
+        out.writeText(x.text)
+        x.source = out
+        x.name = name
+        remember(out)
+        toast("Saved to ${out.path}")
+        render()
     }
 
     internal fun importData(name: String, d: Data) = attempt {
@@ -165,7 +186,6 @@ class MainActivity : Activity(), LocationListener {
         show(d, unique(name.substringAfterLast('/').substringBeforeLast('.'), "txt"))
         save()
         go(3)
-        if (d.skipped > 0) toast("Skipped ${d.skipped} lines")
     }
 
     internal fun unique(stem: String, ext: String) =
@@ -174,10 +194,15 @@ class MainActivity : Activity(), LocationListener {
     internal fun show(d: Data, f: File) {
         data = d
         file = f
-        getPreferences(MODE_PRIVATE).edit().putString("last", f.path)
-            .putString("recent", (listOf(f.path) + prefs.getString("recent", "")!!.split('\n')).filter { it.isNotEmpty() }.distinct().take(20).joinToString("\n")).apply()
+        if (hasPoints(f)) remember(f)
         refresh()
     }
+
+    internal fun remember(f: File) = prefs.edit().putString("last", f.path)
+        .putString("recent", (listOf(f.path) + prefs.getString("recent", "")!!.split('\n')).filter { it.isNotEmpty() }.distinct().take(20).joinToString("\n")).apply()
+
+    /** False for a missing file or one holding only the header line. */
+    internal fun hasPoints(f: File) = f.isFile && (f.length() > 64 || runCatching { load(f.name, f.readBytes()) }.isSuccess)
 
     internal fun refresh() {
         render()
@@ -193,9 +218,12 @@ class MainActivity : Activity(), LocationListener {
         map.setBackgroundColor(intArrayOf(if (ui.dark) 0xFF0C1117.toInt() else 0xFFF8FAFC.toInt(), android.graphics.Color.BLACK, android.graphics.Color.WHITE)[prefs.getInt("back", 0)])
     }
 
-    internal fun save() = attempt { file?.writeText(toText(data)) }
+    internal fun save() = attempt {
+        val f = file ?: return@attempt
+        if (data.pts.isNotEmpty() || f.exists()) { f.writeText(toText(data)); remember(f) }
+    }
 
-    internal fun fresh() = show(Data(mutableListOf(), true), unique("field", "txt")).also { save() }
+    internal fun fresh() = show(Data(mutableListOf(), true), unique("field", "txt"))
 
     @Suppress("DEPRECATION")
     internal fun open() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1)
@@ -218,18 +246,19 @@ class MainActivity : Activity(), LocationListener {
     }
 
     internal fun newFile() {
-        ask("File name") { name ->
+        ask("New file", "File name") { name ->
             val stem = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "field" }
             show(Data(mutableListOf(), true), unique(stem, "txt"))
-            save()
             go(3)
         }
     }
 
     internal fun pickCrs() {
-        choose(CRS + "Custom (EPSG or PROJ)") { i ->
-            if (i < CRS.size) applyCrs(CRS[i])
-            else ask("EPSG:32638 or +proj=…") {
+        val all = CRS_NAMES.map { it.second } + "Custom (EPSG or PROJ)"
+        val at = CRS_NAMES.indexOfFirst { it.first == crs }.let { if (it < 0) all.lastIndex else it }
+        choose(all, selected = at) { i ->
+            if (i < CRS_NAMES.size) applyCrs(CRS_NAMES[i].first)
+            else ask("Coordinate system", "EPSG:32638 or +proj=…") {
                 if (convert(31.0, 30.0, it, false, false) == null) toast("Unsupported CRS") else applyCrs(it)
             }
         }
@@ -240,12 +269,9 @@ class MainActivity : Activity(), LocationListener {
         render()
     }
 
-    internal fun open(f: File) = attempt {
-        show(load(f.name, f.readBytes()), if (f.extension.lowercase() == "txt" && f.parentFile == dir) f else unique(f.nameWithoutExtension, "txt"))
-        go(3)
-    }
+    internal fun open(f: File) = attempt { review(f.name, f.readBytes(), f) }
 
-    internal fun fileActions(f: File) = choose(listOf("Open", "Share", "Delete")) {
+    internal fun fileActions(f: File) = choose(listOf("Open", "Share", "Delete"), listOf("eye", "share", "delete")) {
         when (it) {
             0 -> open(f)
             1 -> share(f)
@@ -260,7 +286,8 @@ class MainActivity : Activity(), LocationListener {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (page == 3 && map.visibility != android.view.View.VISIBLE) togglePoints()
+        if (page == 6) go(reviewFrom)
+        else if (page == 3 && map.visibility != android.view.View.VISIBLE) togglePoints()
         else if (page >= 4) go(2)
         else if (page != 0) go(0)
         else super.onBackPressed()
@@ -277,36 +304,11 @@ class MainActivity : Activity(), LocationListener {
         refresh()
     }
 
-    internal fun mapMenu() = choose(listOf("List", "Plan only", "Streets", "Satellite", "Topographic", "Fit", "My location")) {
-        map.visibility = if (it == 0) android.view.View.GONE else android.view.View.VISIBLE
-        when (it) {
-            in 1..4 -> map.layer = it - 1
-            5 -> map.fit()
-            6 -> here?.let { l -> map.center(l.longitude, l.latitude) } ?: toast("Waiting for location")
-        }
-    }
-
     @Suppress("DEPRECATION")
     internal fun openDxf() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 6)
 
-    internal fun editText() {
-        if (file == null) fresh()
-        val field = EditText(this).apply { setText(toText(data)); typeface = android.graphics.Typeface.MONOSPACE }
-        val dialog = AlertDialog.Builder(this).setView(field).setPositiveButton("Save", null).setNegativeButton("Cancel", null).create()
-        dialog.setCancelable(false)
-        dialog.show()
-        // Stays open if the text cannot be read.
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            attempt {
-                data = load("edit.txt", field.text.toString().toByteArray())
-                save()
-                refresh()
-                dialog.dismiss()
-            }
-        }
-    }
-
-    internal fun addMenu() = choose(listOf("My location", if (recorder == null) "Record while moving" else "Stop recording", "Type coordinates", "From a photo")) {
+    internal fun addMenu() = choose(listOf("My location", if (recorder == null) "Record while moving" else "Stop recording", "Type coordinates", "From a photo"),
+        listOf("map-pin", "restore", "edit", "eye")) {
         when (it) {
             0 -> addGps()
             1 -> toggleRecording()
@@ -323,7 +325,6 @@ class MainActivity : Activity(), LocationListener {
     }
 
     internal fun addWorld(lat: Double, lon: Double, z: Double, note: String) {
-        if (file == null) fresh()
         val xy = convert(lon, lat, crs, data.geo, false) ?: return toast("Choose the correct CRS")
         addPlan(xy.first, xy.second, z, note)
     }
@@ -340,38 +341,34 @@ class MainActivity : Activity(), LocationListener {
     internal fun edit(i: Int) {
         val p = data.pts[i]
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val f = listOf("Point" to p.p, "East / Lon" to "${p.e}", "North / Lat" to "${p.n}", "Z" to "${p.z}", "Description" to p.d)
-            .map { (h, v) -> EditText(this).apply { hint = h; setText(v); setSingleLine(); box.addView(this) } }
-        AlertDialog.Builder(this).setTitle(distance(p).ifEmpty { null }).setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val v = f.map { it.text.toString() }
-                val e = v[1].toDoubleOrNull()
-                val n = v[2].toDoubleOrNull()
-                if (e == null || n == null) toast("Invalid number")
-                else {
-                    data.pts[i] = Pt(v[0], e, n, v[3].toDoubleOrNull() ?: 0.0, v[4])
-                    save()
-                    refresh()
-                }
+        val f = listOf("Point" to p.p, "East / Lon" to "${p.e}", "North / Lat" to "${p.n}", "Z" to "${p.z}", "Description" to p.d).map { (h, v) ->
+            box.addView(ui.label(h, 12f, ui.muted).apply { setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(2)) })
+            field(h, v).also { box.addView(it) }
+        }
+        dialog(distance(p).ifEmpty { "Point ${p.p}" }, box, "Save", extra = "Delete", onExtra = { data.pts.removeAt(i); save(); refresh() }) {
+            val v = f.map { it.text.toString() }
+            val e = v[1].toDoubleOrNull()
+            val n = v[2].toDoubleOrNull()
+            if (e == null || n == null) toast("Invalid number")
+            else {
+                data.pts[i] = Pt(v[0], e, n, v[3].toDoubleOrNull() ?: 0.0, v[4])
+                save()
+                refresh()
             }
-            .setNeutralButton("Delete") { _, _ -> data.pts.removeAt(i); save(); refresh() }
-            .setNegativeButton("Cancel", null).show()
+            e != null && n != null
+        }
     }
 
     internal fun exportMenu() {
         if (data.pts.isEmpty()) return toast("No points")
         val types = listOf("csv", "kml", "gpx", "dxf", "txt")
-        choose(types.map { it.uppercase() }) { i ->
+        choose(types.map { it.uppercase() }, List(types.size) { "share" }) { i ->
             attempt {
                 val out = File(dir, "export").apply { mkdirs() }.resolve("${file?.nameWithoutExtension ?: "points"}.${types[i]}")
                 out.writeText(export(types[i], data, crs))
                 share(out)
             }
         }
-    }
-
-    internal fun info(title: String, message: String) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
     }
 
     internal fun distance(p: Pt): String {
@@ -383,7 +380,7 @@ class MainActivity : Activity(), LocationListener {
     }
 
     internal fun confirm(message: String, action: () -> Unit) {
-        AlertDialog.Builder(this).setMessage(message).setPositiveButton("OK") { _, _ -> action() }.setNegativeButton("Cancel", null).show()
+        dialog(message) { action(); true }
     }
 
     internal fun share(out: File) {
@@ -394,57 +391,25 @@ class MainActivity : Activity(), LocationListener {
                 startActivity(Intent.createChooser(send, "Share file"))
     }
 
-    internal fun more() = choose(listOf("Display options", "Column order", "DXF layers", "About", "Theme", "Units", "Marker size", "Zoom window", "What's New", "Plan background", "Reset settings")) {
-        val prefs = prefs.edit()
-        when (it) {
-            0 -> {
-                val names = arrayOf("Line", "Labels", "Description", "Elevation", "Grid", "Axis values", "Scale bar", "North arrow")
-                AlertDialog.Builder(this).setMultiChoiceItems(names, BooleanArray(8) { i -> map.show and (1 shl i) != 0 }) { _, i, on ->
-                    map.show = if (on) map.show or (1 shl i) else map.show and (1 shl i).inv()
-                    prefs.putInt("show", map.show).apply()
-                }.setPositiveButton("OK", null)
-                    .setNeutralButton("Grid spacing") { _, _ ->
-                        val steps = listOf(0, 1, 5, 10, 25, 50, 100, 500)
-                        choose(steps.map { m -> if (m == 0) "Auto" else "$m m" }) { s ->
-                            prefs.putInt("spacing", steps[s]).apply()
-                            refresh()
-                        }
-                    }.show()
-            }
-            1 -> choose(listOf("Auto", "P E N Z D", "P N E Z D")) { order ->
-                columnOrder = order
-                prefs.putInt("order", order).apply()
-                toast("Applies to the next file you open")
-            }
-            2 -> {
-                if (drawing.isEmpty()) toast("Add a DXF first") else {
-                    val names = drawing.keys.toTypedArray()
-                    AlertDialog.Builder(this).setMultiChoiceItems(names, BooleanArray(names.size) { i -> names[i] !in hidden }) { _, i, on ->
-                        if (on) hidden.remove(names[i]) else hidden.add(names[i])
-                        refresh()
-                    }.setPositiveButton("OK", null).setNeutralButton("Remove DXF") { _, _ -> drawing = mapOf(); dxfText = listOf(); refresh() }.show()
-                }
-            }
-            3 -> info("GeoPoints-Kln $VERSION", "Developed by Eng. Ahmed Wael")
-            4 -> choose(listOf("System", "Light", "Dark", "AMOLED")) { t -> prefs.putInt("theme", t).apply(); recreate() }
-            5 -> choose(listOf("Metric", "Imperial")) { u -> prefs.putInt("units", u).apply() }
-            6 -> choose(listOf("Small", "Medium", "Large")) { m ->
-                prefs.putInt("marker", intArrayOf(6, 10, 16)[m]).apply()
+    internal fun displayOptions() = checks("Display options",
+        listOf("Line", "Labels", "Description", "Elevation", "Grid", "Axis values", "Scale bar", "North arrow"),
+        { map.show and (1 shl it) != 0 }, "Grid spacing", {
+            val steps = listOf(0, 1, 5, 10, 25, 50, 100, 500)
+            choose(steps.map { m -> if (m == 0) "Auto" else "$m m" }, selected = steps.indexOf(prefs.getInt("spacing", 0))) { s ->
+                prefs.edit().putInt("spacing", steps[s]).apply()
                 refresh()
             }
-            7 -> {
-                map.visibility = android.view.View.VISIBLE
-                map.windowZoom = true
-                toast("Drag a box on the map")
-            }
-            8 -> go(4)
-            9 -> choose(listOf("Default", "Black", "White")) { b -> prefs.putInt("back", b).apply(); refresh() }
-            else -> confirm("Reset all settings?") {
-                prefs.clear().apply()
-                crs = CRS[0]
-                columnOrder = 0
-                recreate()
-            }
+        }) { i, on ->
+        map.show = if (on) map.show or (1 shl i) else map.show and (1 shl i).inv()
+        prefs.edit().putInt("show", map.show).apply()
+    }
+
+    internal fun dxfLayers() {
+        if (drawing.isEmpty()) return openDxf()
+        val names = drawing.keys.toList()
+        checks("DXF layers", names, { names[it] !in hidden }, "Remove DXF", { drawing = mapOf(); dxfText = listOf(); refresh() }) { i, on ->
+            if (on) hidden.remove(names[i]) else hidden.add(names[i])
+            refresh()
         }
     }
 

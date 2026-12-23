@@ -8,14 +8,20 @@ import android.widget.*
 import java.nio.ByteBuffer
 
 /** Colors, fonts and icons of the original app. */
-class Look(private val c: Context, val dark: Boolean, seed: Int, amoled: Boolean) {
+class Look(private val c: Context, val dark: Boolean, private val seed: Int, amoled: Boolean, private val tint: Boolean) {
     private fun hex(d: Long, l: Long) = (if (dark) d else l).toInt()
-    val bg = if (amoled) Color.BLACK else hex(0xFF11161D, 0xFFF1F5F9)
-    val panel = if (amoled) Color.BLACK else hex(0xFF181E26, 0xFFFFFFFF)
-    val card = hex(0xFF1F2630, 0xFFFFFFFF)
+    private fun mix(a: Int, b: Int, k: Float) = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt())
+    private fun shade(k: Float, d: Long, l: Long) = if (tint) mix(if (dark) 0xFF121214.toInt() else Color.WHITE, seed, k) else hex(d, l)
+    val bg = if (amoled && dark) Color.BLACK else shade(0.05f, 0xFF11161D, 0xFFF1F5F9)
+    val panel = if (amoled && dark) Color.BLACK else shade(0.09f, 0xFF181E26, 0xFFFFFFFF)
+    val card = shade(0.14f, 0xFF1F2630, 0xFFFFFFFF)
+    val line = shade(0.24f, 0xFF323D4B, 0xFFE2E8F0)
     val text = hex(0xFFDDE4EB, 0xFF0F172A)
     val muted = hex(0xFF8694A5, 0xFF64748B)
-    val accent = if (seed != 0) seed else hex(0xFFE8A33D, 0xFFEA580C)
+    val accent = if (tint) { if (dark) mix(seed, Color.WHITE, 0.2f) else seed } else hex(0xFFE8A33D, 0xFFEA580C)
     val on = hex(0xFF11161D, 0xFFFFFFFF)
     val regular: Typeface = Typeface.createFromAsset(c.assets, "GoogleSansFlex-Regular.ttf")
     val bold: Typeface = Typeface.createFromAsset(c.assets, "GoogleSansFlex-Title.ttf")

@@ -102,11 +102,11 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
     private fun sy(y: Double) = ((y - cy) * scale + height / 2).toFloat()
 
     private fun tile(z: Int, x: Int, y: Int): Bitmap? {
-        val key = "$layer-$z-$x-$y"
+        val key = "v2-$layer-$z-$x-$y"
         cache.get(key)?.let { return it }
         if (!loading.add(key)) return null
         val url = when (layer) {
-            1 -> "https://a.basemaps.cartocdn.com/rastertiles/voyager/$z/$x/$y@2x.png"
+            1 -> "https://tile.openstreetmap.org/$z/$x/$y.png"
             2 -> "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
             else -> "https://a.tile.opentopomap.org/$z/$x/$y.png"
         }
@@ -115,7 +115,7 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
                 val file = File(context.cacheDir, key)
                 if (!file.exists()) {
                     val c = URL(url).openConnection() as HttpURLConnection
-                    c.setRequestProperty("User-Agent", "GeoPoints-Kln/0.20 (com.geopoints.kln)")
+                    c.setRequestProperty("User-Agent", "GeoPoints-Kln/0.21 (com.geopoints.kln)")
                     c.connectTimeout = 10000
                     c.readTimeout = 10000
                     val bytes = c.inputStream.use { it.readBytes() }
@@ -145,7 +145,7 @@ class MapView(context: Context, private val onTap: (Int) -> Unit, private val on
                     canvas.drawBitmap(b, null, RectF(sx(x.toDouble() / n), sy(y.toDouble() / n), sx((x + 1.0) / n), sy((y + 1.0) / n)), paint)
                 }
             paint.color = Color.GRAY
-            val credit = when (layer) { 1 -> "© OpenStreetMap, © CARTO"; 2 -> "© Esri"; else -> "© OpenStreetMap, SRTM, © OpenTopoMap" }
+            val credit = when (layer) { 1 -> "© OpenStreetMap contributors"; 2 -> "© Esri"; else -> "© OpenStreetMap, SRTM, © OpenTopoMap" }
             canvas.drawText(credit, 8f, height - 8f, paint)
         }
         paint.color = Color.GRAY

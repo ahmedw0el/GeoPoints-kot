@@ -1,14 +1,12 @@
 package com.geopoints
 
 import android.Manifest.permission.ACCESS_MEDIA_LOCATION
-import android.app.AlertDialog
 import android.content.Intent
 import android.location.Location
 import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.WindowManager
-import android.widget.EditText
 import kotlin.math.abs
 
 /** Decimal degrees, DMM or DMS. */
@@ -20,14 +18,14 @@ fun angle(s: String): Double? {
     return if ('S' in t || 'W' in t || t.startsWith("-")) -v else v
 }
 
-fun MainActivity.ask(hint: String, done: (String) -> Unit) {
-    val field = EditText(this).apply { this.hint = hint; setSingleLine() }
-    AlertDialog.Builder(this).setView(field)
-        .setPositiveButton("OK") { _, _ -> done(field.text.toString().trim()) }
-        .setNegativeButton("Cancel", null).show()
+fun MainActivity.ask(title: String, hint: String, value: String = "", done: (String) -> Unit) {
+    val input = field(hint, value)
+    val d = dialog(title, input) { done(input.text.toString().trim()); true }
+    input.requestFocus()
+    d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 }
 
-fun MainActivity.typedPoint() = ask("Lat, Lon, Note  or  East, North, Note") { s ->
+fun MainActivity.typedPoint() = ask("Type coordinates", "Lat, Lon, Note  or  East, North, Note") { s ->
     val v = s.split(Regex("[,;]"), 3)
     val x = angle(v[0])
     val y = v.getOrNull(1)?.let(::angle)
@@ -89,9 +87,9 @@ fun MainActivity.toggleRecording() {
     }
     val labels = arrayOf("Every 5 m", "Every 10 m", "Every 25 m", "Every 50 m", "Every 5 s", "Every 10 s", "Every 30 s", "Every 60 s")
     val steps = intArrayOf(5, 10, 25, 50, 5, 10, 30, 60)
-    AlertDialog.Builder(this).setItems(labels) { _, i ->
+    choose(labels.toList()) { i ->
         recorder = Recorder(i >= 4, steps[i])
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         toast("Recording. Keep GeoPoints open.")
-    }.show()
+    }
 }

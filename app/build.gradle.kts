@@ -10,12 +10,20 @@ android {
         applicationId = "com.geopoints.kln"
         minSdk = 29
         targetSdk = 34
-        versionCode = 21
-        versionName = "0.20.0"
+        versionCode = 22
+        versionName = "0.21.0"
+    }
+    signingConfigs {
+        create("sideload") {
+            storeFile = file("release.keystore")
+            storePassword = "geopoints"
+            keyAlias = "geopoints"
+            keyPassword = "geopoints"
+        }
     }
     buildTypes {
         // A release build runs faster than a debug one; signed with the debug key for sideloading.
-        release { signingConfig = signingConfigs.getByName("debug") }
+        release { signingConfig = signingConfigs.getByName("sideload") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

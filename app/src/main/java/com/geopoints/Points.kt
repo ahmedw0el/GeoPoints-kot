@@ -126,7 +126,7 @@ private fun textIn(s: String): Data {
 val CRS = listOf("EPSG:4326", "EPSG:32635", "EPSG:32636", "EPSG:32637", "EPSG:22992", "EPSG:22991", "EPSG:22993", "EPSG:22994")
 
 private fun projString(c: String): String {
-    fun egypt(lon: Int, x: Int, y: Int) = "+proj=tmerc +lat_0=30 +lon_0=$lon +k=1 +x_0=$x +y_0=$y +a=6378200 +rf=298.3 +towgs84=-130,110,-13,0,0,0,0 +units=m +no_defs"
+    fun egypt(lon: Int, x: Int, y: Int) = "+proj=tmerc +lat_0=30 +lon_0=$lon +k=1 +x_0=$x +y_0=$y +a=6378200 +b=6356818.17 +towgs84=-130,110,-13,0,0,0,0 +units=m +no_defs"
     if (c.startsWith("+")) return c
     return when (val code = c.uppercase().removePrefix("EPSG:").toInt()) {
         4326 -> "+proj=longlat +datum=WGS84 +no_defs"
